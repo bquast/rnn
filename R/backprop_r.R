@@ -289,8 +289,8 @@ backprop_gru = function(model,a,c,j,...){
     # output layer update
     model$time_synapse_update[[i+1]]   = model$time_synapse_update[[i+1]]   + (t(layer_hidden) %*% layer_up_delta)
     model$bias_synapse_update[[i+1]]   = model$bias_synapse_update[[i+1]]   + colMeans(layer_up_delta)
-    # lstm hidden delta
-    layer_up_delta = (layer_up_delta %*% t(model$time_synapse_update[[i+1]])) * sigmoid_output_to_derivative(layer_hidden) + future_layer_hidden_delta[[i]] # 1 and 3
+    # gru hidden delta
+    layer_up_delta = layer_up_delta %*% t(model$time_synapse[[i+1]]) # 1
     
     for(i in length(model$hidden_dim):1){
       # x: input of the layer
@@ -315,35 +315,35 @@ backprop_gru = function(model,a,c,j,...){
       layer_h_delta_pre_activation = layer_h_delta_post_activation * tanh_output_to_derivative(layer_h) # 6 bis
       layer_z_delta_post_split = layer_hidden_delta *  layer_h # 7 
       
-      layer_z_delta_post_1_minus = layer_hidden_delta *  prev_layer_hidden # 9 
-      layer_hidden_delta = layer_hidden_delta * (1 - layer_z) # 8
+      layer_z_delta_post_1_minus = layer_hidden_delta *  prev_layer_hidden # 5 
+      layer_hidden_delta = layer_hidden_delta * (1 - layer_z) # 4
       
-      layer_z_delta_post_activation = (1 - layer_z_delta_post_1_minus) # 10
+      layer_z_delta_post_activation = layer_z_delta_post_split - layer_z_delta_post_1_minus # 9 (delta7 + delta6, delta6 = -delta5)
       layer_z_delta_pre_activation = layer_z_delta_post_activation*  sigmoid_output_to_derivative(layer_z) # 10 bis
-      layer_z_delta_pre_weight_h = (layer_z_delta_pre_activation %*% t(model$recurrent_synapse[[i]][,,1]) ) # 14 
-      layer_z_delta_pre_weight_x = (layer_z_delta_pre_activation %*% array(t(model$time_synapse[[i]][,,1]),dim = dim(model$time_synapse[[i]])[2:1])) # 14 
+      layer_z_delta_pre_weight_h = (layer_z_delta_pre_activation %*% t(array(model$recurrent_synapse[[i]][,,1], dim = dim(model$recurrent_synapse[[i]])[1:2]))) # 15 
+      layer_z_delta_pre_weight_x = (layer_z_delta_pre_activation %*% t(array(model$time_synapse[[i]][,,1], dim = dim(model$time_synapse[[i]])[1:2]))) # 14 
       # let's update all our weights so we can try again
-      model$recurrent_synapse_update[[i]][,,1] = model$recurrent_synapse_update[[i]][,,1] + t(prev_layer_hidden) %*% layer_z_delta_post_activation
-      model$time_synapse_update[[i]][,,1] = model$time_synapse_update[[i]][,,1] + t(x) %*% layer_z_delta_post_activation
-      model$bias_synapse_update[[i]][,1] = model$bias_synapse_update[[i]][,1] + colMeans(layer_z_delta_post_activation)
+      model$recurrent_synapse_update[[i]][,,1] = model$recurrent_synapse_update[[i]][,,1] + t(prev_layer_hidden) %*% layer_z_delta_pre_activation
+      model$time_synapse_update[[i]][,,1] = model$time_synapse_update[[i]][,,1] + t(x) %*% layer_z_delta_pre_activation
+      model$bias_synapse_update[[i]][,1] = model$bias_synapse_update[[i]][,1] + colMeans(layer_z_delta_pre_activation)
       
-      layer_h_delta_pre_weight_h = (layer_h_delta_pre_activation %*% t(model$recurrent_synapse[[i]][,,3]))# 13 
-      layer_h_delta_pre_weight_x = ( layer_h_delta_pre_activation %*% array(t(model$time_synapse[[i]][,,3]),dim = dim(model$time_synapse[[i]])[2:1])) # 13 
+      layer_h_delta_pre_weight_h = (layer_h_delta_pre_activation %*% t(array(model$recurrent_synapse[[i]][,,3], dim = dim(model$recurrent_synapse[[i]])[1:2])))# 13 
+      layer_h_delta_pre_weight_x = (layer_h_delta_pre_activation %*% t(array(model$time_synapse[[i]][,,3], dim = dim(model$time_synapse[[i]])[1:2]))) # 12 
       # let's update all our weights so we can try again
-      model$recurrent_synapse_update[[i]][,,3] = model$recurrent_synapse_update[[i]][,,3] + t(prev_layer_hidden * layer_r) %*% layer_h_delta_post_activation
-      model$time_synapse_update[[i]][,,3] = model$time_synapse_update[[i]][,,3] + t(x) %*% layer_h_delta_post_activation
-      model$bias_synapse_update[[i]][,3] = model$bias_synapse_update[[i]][,3] + colMeans(layer_h_delta_post_activation)
+      model$recurrent_synapse_update[[i]][,,3] = model$recurrent_synapse_update[[i]][,,3] + t(prev_layer_hidden * layer_r) %*% layer_h_delta_pre_activation
+      model$time_synapse_update[[i]][,,3] = model$time_synapse_update[[i]][,,3] + t(x) %*% layer_h_delta_pre_activation
+      model$bias_synapse_update[[i]][,3] = model$bias_synapse_update[[i]][,3] + colMeans(layer_h_delta_pre_activation)
 
-      layer_r_delta_post_activation = prev_layer_hidden * layer_h_delta_pre_weight_h # 15
-      layer_r_delta_pre_activation = layer_r_delta_post_activation * sigmoid_output_to_derivative(layer_r) # 15 bis
-      layer_hidden_delta = layer_hidden_delta + layer_r * layer_h_delta_pre_weight_h # 12
+      layer_r_delta_post_activation = prev_layer_hidden * layer_h_delta_pre_weight_h # 16
+      layer_r_delta_pre_activation = layer_r_delta_post_activation * sigmoid_output_to_derivative(layer_r) # 18
+      layer_hidden_delta = layer_hidden_delta + layer_r * layer_h_delta_pre_weight_h # 19 (partial)
       
-      layer_r_delta_pre_weight_h = (layer_r_delta_pre_activation %*% t(model$recurrent_synapse[[i]][,,2])) # 17 
-      layer_r_delta_pre_weight_x = (layer_r_delta_post_activation %*% array(t(model$time_synapse[[i]][,,2]),dim = dim(model$time_synapse[[i]])[2:1])) # 17 
+      layer_r_delta_pre_weight_h = (layer_r_delta_pre_activation %*% t(array(model$recurrent_synapse[[i]][,,2], dim = dim(model$recurrent_synapse[[i]])[1:2]))) # 21 
+      layer_r_delta_pre_weight_x = (layer_r_delta_pre_activation %*% t(array(model$time_synapse[[i]][,,2], dim = dim(model$time_synapse[[i]])[1:2]))) # 20 
       # let's update all our weights so we can try again
-      model$recurrent_synapse_update[[i]][,,2] = model$recurrent_synapse_update[[i]][,,2] + t(prev_layer_hidden) %*% layer_r_delta_post_activation
-      model$time_synapse_update[[i]][,,2] = model$time_synapse_update[[i]][,,2] + t(x) %*% layer_r_delta_post_activation
-      model$bias_synapse_update[[i]][,2] = model$bias_synapse_update[[i]][,2] + colMeans(layer_r_delta_post_activation)
+      model$recurrent_synapse_update[[i]][,,2] = model$recurrent_synapse_update[[i]][,,2] + t(prev_layer_hidden) %*% layer_r_delta_pre_activation
+      model$time_synapse_update[[i]][,,2] = model$time_synapse_update[[i]][,,2] + t(x) %*% layer_r_delta_pre_activation
+      model$bias_synapse_update[[i]][,2] = model$bias_synapse_update[[i]][,2] + colMeans(layer_r_delta_pre_activation)
       
       layer_r_and_z_delta_pre_weight_h = layer_r_delta_pre_weight_h + layer_z_delta_pre_weight_h # 19
       layer_r_and_z_delta_pre_weight_x = layer_r_delta_pre_weight_x + layer_z_delta_pre_weight_x # 19
